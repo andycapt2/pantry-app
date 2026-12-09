@@ -1,4 +1,4 @@
-const CACHE_NAME = "pantry-git-v6";
+const CACHE_NAME = "pantry-git-v7";
 const ASSETS = ["./", "./index.html", "./app.js", "./recipes.js", "./manifest.json"];
 
 self.addEventListener("install", (event) => {

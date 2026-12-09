@@ -1,4 +1,4 @@
-export const RECIPES = [
+const RECIPES = [
   // ================= MAINS & COMFORT CLASSICS =================
   {
     id: "m1",
@@ -1646,7 +1646,7 @@ export const RECIPES = [
   }
 ];
 
-export function matchRecipesToInventory(inventory = [], categoryFilter = "ALL") {
+function matchRecipesToInventory(inventory = [], categoryFilter = "ALL") {
   const inventoryNames = inventory
     .map((item) => String(item?.name || "").toLowerCase().trim())
     .filter(Boolean);
@@ -1684,3 +1684,5 @@ export function matchRecipesToInventory(inventory = [], categoryFilter = "ALL") 
       return b.haveRequired.length - a.haveRequired.length;
     });
 }
+
+window.PantryRecipes = { RECIPES, matchRecipesToInventory };
