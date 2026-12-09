@@ -106,14 +106,14 @@
       align-items: center;
     }
 
-    input, select, button {
+    input, select, button, textarea {
       font: inherit;
       border-radius: 10px;
       border: 1px solid var(--border);
       padding: 10px 12px;
     }
 
-    input, select {
+    input, select, textarea {
       background: #fff;
       color: var(--text);
       flex: 1;
@@ -244,6 +244,22 @@
       overflow: auto;
     }
 
+    .share-output-box {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .share-output-box textarea {
+      width: 100%;
+      font-size: 0.82rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      resize: vertical;
+      margin-top: 6px;
+    }
+
     .recipe-card h3 { margin: 0 0 4px; font-size: 1.02rem; }
     .recipe-body {
       margin-top: 12px;
@@ -299,17 +315,30 @@
         <div class="row" style="justify-content: space-between;">
           <div>
             <strong>Share Family List</strong>
-            <div class="item-meta">Copy a link that loads this list or plain text for group chat</div>
+            <div class="item-meta">Share a link that loads this list or plain text for group chat</div>
           </div>
           <div class="row" style="gap:6px;">
             <button id="copyFamilyLinkBtn" class="secondary small" type="button">Copy Family Link</button>
             <button id="copyPlainTextBtn" class="ghost small" type="button">Copy Plain-Text List</button>
+            <button id="nativeShareBtn" class="ghost small hidden" type="button">Share...</button>
           </div>
         </div>
         <label class="row" style="margin-top:8px; gap:6px; font-size:0.82rem; color:var(--muted); cursor:pointer;">
           <input id="includeStaplesInLink" type="checkbox" checked style="flex:0; width:16px; height:16px;" />
           Include Usual Staples in Family Link
         </label>
+
+        <!-- Visible preview & manual fallback box -->
+        <div id="sharePreviewBox" class="share-output-box hidden">
+          <div class="row" style="justify-content:space-between;">
+            <strong id="sharePreviewLabel" style="font-size:0.82rem;">Ready to share</strong>
+            <div class="row" style="gap:6px;">
+              <button id="selectAllShareBtn" class="secondary small" type="button">Select All</button>
+              <button id="closeSharePreviewBtn" class="ghost small" type="button">Hide</button>
+            </div>
+          </div>
+          <textarea id="sharePreviewText" rows="4" readonly></textarea>
+        </div>
       </div>
 
       <div class="card" id="shopListContainer"></div>

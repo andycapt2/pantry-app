@@ -1,6 +1,6 @@
 import { RECIPES, matchRecipesToInventory } from "./recipes.js";
 
-const STORAGE_KEY = "pantry_git_pages_v5";
+const STORAGE_KEY = "pantry_git_pages_v6";
 
 const ABBREVIATIONS = {
   org: "Organic",
@@ -85,7 +85,10 @@ function getDefaultState() {
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("pantry_git_pages_v4");
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ||
+      localStorage.getItem("pantry_git_pages_v5") ||
+      localStorage.getItem("pantry_git_pages_v4");
     if (!raw) return getDefaultState();
     const parsed = JSON.parse(raw);
     return {
@@ -103,6 +106,7 @@ let pendingReceiptItems = [];
 let expandedRecipeIds = new Set();
 let recipeCategoryFilter = "ALL";
 let recipeSearchQuery = "";
+let lastGeneratedShare = { title: "Grocery Shopping List", text: "", url: "" };
 
 function setStatus(label) {
   const el = document.getElementById("saveStatus");
@@ -147,23 +151,55 @@ function decodePayloadFromHash(encoded) {
   return JSON.parse(json);
 }
 
-async function copyTextToClipboard(text) {
-  if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
+// Synchronous + async resilient clipboard copy (works on file://, Safari/iOS, HTTP, and HTTPS)
+function copyTextReliably(text) {
+  let copied = false;
+
+  // 1. Synchronous textarea copy inside user gesture (most reliable on iOS Safari & file://)
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "0";
+    ta.style.width = "2em";
+    ta.style.height = "2em";
+    ta.style.padding = "0";
+    ta.style.border = "none";
+    ta.style.outline = "none";
+    ta.style.boxShadow = "none";
+    ta.style.background = "transparent";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    copied = document.execCommand("copy");
+    document.body.removeChild(ta);
+  } catch {
+    copied = false;
   }
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.position = "fixed";
-  ta.style.opacity = "0";
-  document.body.appendChild(ta);
-  ta.focus();
-  ta.select();
-  document.execCommand("copy");
-  document.body.removeChild(ta);
+
+  // 2. Also attempt modern Clipboard API when available
+  if (!copied && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    navigator.clipboard.writeText(text).catch(() => {});
+  }
+
+  return copied;
 }
 
-async function copyFamilyLink() {
+function showSharePreview(label, content) {
+  const box = document.getElementById("sharePreviewBox");
+  const labelEl = document.getElementById("sharePreviewLabel");
+  const textEl = document.getElementById("sharePreviewText");
+  if (!box || !labelEl || !textEl) return;
+
+  labelEl.textContent = label;
+  textEl.value = content;
+  box.classList.remove("hidden");
+}
+
+function buildFamilyShareUrl() {
   const includeStaples = document.getElementById("includeStaplesInLink")?.checked ?? true;
   const payload = {
     v: 1,
@@ -184,28 +220,17 @@ async function copyFamilyLink() {
       : []
   };
 
-  try {
-    const encoded = encodePayloadToHash(payload);
-    const baseUrl = `${window.location.origin}${window.location.pathname}`;
-    const shareUrl = `${baseUrl}#list=${encoded}`;
-    await copyTextToClipboard(shareUrl);
-    setStatus("Link Copied");
-    showInfo(
-      `Copied Family Link (${payload.shop.length} shop item${payload.shop.length === 1 ? "" : "s"}${
-        includeStaples ? ` + ${payload.staples.length} staples` : ""
-      }). Send it to your family!`
-    );
-  } catch (err) {
-    showError(`Could not copy family link: ${err?.message || "Unknown error"}`);
-  }
+  const encoded = encodePayloadToHash(payload);
+  const cleanHref = window.location.href.split("#")[0];
+  return {
+    shareUrl: `${cleanHref}#list=${encoded}`,
+    shopCount: payload.shop.length,
+    stapleCount: payload.staples.length,
+    includeStaples
+  };
 }
 
-async function copyPlainTextList() {
-  if (!state.shop.length) {
-    showInfo("Shopping list is empty—nothing to copy yet.");
-    return;
-  }
-
+function buildPlainTextGroceryList() {
   const byLoc = { Fridge: [], Freezer: [], Pantry: [] };
   for (const item of state.shop) {
     const loc = byLoc[item.location] ? item.location : "Pantry";
@@ -216,22 +241,98 @@ async function copyPlainTextList() {
     .filter(([, lines]) => lines.length > 0)
     .map(([loc, lines]) => `${loc.toUpperCase()}:\n${lines.join("\n")}`);
 
-  const text = `Grocery Shopping List:\n\n${sections.join("\n\n")}`;
+  return `Grocery Shopping List:\n\n${sections.join("\n\n")}`;
+}
+
+function copyFamilyLink() {
+  try {
+    const { shareUrl, shopCount, stapleCount, includeStaples } = buildFamilyShareUrl();
+    const isLocalFile = window.location.protocol === "file:";
+
+    lastGeneratedShare = {
+      title: "Family Grocery List",
+      text: "Open this link to load our shared grocery list:",
+      url: shareUrl
+    };
+
+    const copied = copyTextReliably(shareUrl);
+    showSharePreview(
+      copied ? "Family Link Copied to Clipboard:" : "Family Link (tap Select All & Copy):",
+      shareUrl
+    );
+
+    setStatus(copied ? "Link Copied" : "Link Ready");
+
+    if (isLocalFile) {
+      showInfo(
+        `Family Link generated (${shopCount} shop item${shopCount === 1 ? "" : "s"}${
+          includeStaples ? ` + ${stapleCount} staples` : ""
+        }). Note: because you're testing from a local file:// path, send this link after hosting on GitHub Pages so family phones can open it!`,
+        7500
+      );
+    } else {
+      showInfo(
+        `Copied Family Link (${shopCount} shop item${shopCount === 1 ? "" : "s"}${
+          includeStaples ? ` + ${stapleCount} staples` : ""
+        })!`
+      );
+    }
+  } catch (err) {
+    showError(`Could not generate family link: ${err?.message || "Unknown error"}`);
+  }
+}
+
+function copyPlainTextList() {
+  if (!state.shop.length) {
+    showInfo("Shopping list is empty—add an item first.");
+    return;
+  }
 
   try {
-    await copyTextToClipboard(text);
-    setStatus("Text Copied");
-    showInfo("Copied plain-text grocery list to clipboard for group chat!");
+    const text = buildPlainTextGroceryList();
+    lastGeneratedShare = {
+      title: "Grocery Shopping List",
+      text,
+      url: ""
+    };
+
+    const copied = copyTextReliably(text);
+    showSharePreview(
+      copied ? "Plain-Text List Copied to Clipboard:" : "Plain-Text List (tap Select All & Copy):",
+      text
+    );
+
+    setStatus(copied ? "Text Copied" : "Text Ready");
+    showInfo("Plain-text grocery list copied! Paste it into your family group chat.");
   } catch (err) {
     showError(`Could not copy plain-text list: ${err?.message || "Unknown error"}`);
   }
 }
 
-function checkIncomingSharedHash() {
-  const hash = window.location.hash || "";
-  if (!hash.startsWith("#list=")) return;
+async function triggerNativeShare() {
+  if (!navigator.share) return;
+  try {
+    if (lastGeneratedShare.url) {
+      await navigator.share({
+        title: lastGeneratedShare.title,
+        text: lastGeneratedShare.text,
+        url: lastGeneratedShare.url
+      });
+    } else {
+      const text = lastGeneratedShare.text || buildPlainTextGroceryList();
+      await navigator.share({
+        title: "Grocery Shopping List",
+        text
+      });
+    }
+  } catch {
+    // User cancelled share sheet
+  }
+}
 
-  const encoded = hash.slice("#list=".length).trim();
+function applySharedHash(hashString) {
+  if (!hashString || !hashString.startsWith("#list=")) return;
+  const encoded = hashString.slice("#list=".length).trim();
   if (!encoded) return;
 
   try {
@@ -242,29 +343,33 @@ function checkIncomingSharedHash() {
     if (!incomingShop.length && !incomingStaples.length) return;
 
     const replaceAll = confirm(
-      `Shared Family List detected (${incomingShop.length} shopping items` +
-        (incomingStaples.length ? `, ${incomingStaples.length} staples` : "") +
+      `Shared Family List detected (${incomingShop.length} shopping item${incomingShop.length === 1 ? "" : "s"}` +
+        (incomingStaples.length ? `, ${incomingStaples.length} staple${incomingStaples.length === 1 ? "" : "s"}` : "") +
         `).\n\nClick OK to REPLACE your current shopping list with this shared list, or Cancel to MERGE new items into your list.`
     );
 
     if (replaceAll) {
-      state.shop = incomingShop.map((item) => ({
-        id: uid(),
-        name: String(item.name || "").trim(),
-        qty: Number(item.qty) || 1,
-        unit: item.unit || "count",
-        location: item.location || "Pantry",
-        isStaple: Boolean(item.isStaple)
-      })).filter((i) => i.name);
+      state.shop = incomingShop
+        .map((item) => ({
+          id: uid(),
+          name: String(item.name || "").trim(),
+          qty: Number(item.qty) || 1,
+          unit: item.unit || "count",
+          location: item.location || "Pantry",
+          isStaple: Boolean(item.isStaple)
+        }))
+        .filter((i) => i.name);
 
       if (incomingStaples.length) {
-        state.staples = incomingStaples.map((s) => ({
-          id: uid(),
-          name: String(s.name || "").trim(),
-          qty: Number(s.qty) || 1,
-          unit: s.unit || "count",
-          location: s.location || "Pantry"
-        })).filter((s) => s.name);
+        state.staples = incomingStaples
+          .map((s) => ({
+            id: uid(),
+            name: String(s.name || "").trim(),
+            qty: Number(s.qty) || 1,
+            unit: s.unit || "count",
+            location: s.location || "Pantry"
+          }))
+          .filter((s) => s.name);
       }
     } else {
       for (const item of incomingShop) {
@@ -286,8 +391,12 @@ function checkIncomingSharedHash() {
       }
     }
 
-    // Clear hash so refreshing doesn't re-prompt
-    history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    try {
+      history.replaceState(null, "", window.location.href.split("#")[0]);
+    } catch {
+      window.location.hash = "";
+    }
+
     saveState("Shared List Loaded");
     showInfo("Loaded shared family list into this device!");
   } catch {
@@ -509,7 +618,7 @@ function deleteStaple(id) {
   saveState();
 }
 
-// --- RECEIPT PARSING (GROCERY & HOUSEHOLD ITEMS ONLY) ---
+// --- RECEIPT PARSING ---
 function guessLocation(name) {
   const lower = name.toLowerCase();
   if (
@@ -964,6 +1073,19 @@ document.getElementById("invForm").addEventListener("submit", addInventoryItem);
 document.getElementById("stapleForm").addEventListener("submit", addStapleItem);
 document.getElementById("copyFamilyLinkBtn").addEventListener("click", copyFamilyLink);
 document.getElementById("copyPlainTextBtn").addEventListener("click", copyPlainTextList);
+document.getElementById("nativeShareBtn").addEventListener("click", triggerNativeShare);
+document.getElementById("selectAllShareBtn").addEventListener("click", () => {
+  const ta = document.getElementById("sharePreviewText");
+  if (!ta) return;
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, ta.value.length);
+  copyTextReliably(ta.value);
+  showInfo("Selected and copied!");
+});
+document.getElementById("closeSharePreviewBtn").addEventListener("click", () => {
+  document.getElementById("sharePreviewBox")?.classList.add("hidden");
+});
 document.getElementById("receiptInput").addEventListener("change", handleReceiptUpload);
 document.getElementById("confirmReceiptBtn").addEventListener("click", confirmReceiptItems);
 document.getElementById("dismissReceiptBtn").addEventListener("click", clearReceiptReview);
@@ -1047,7 +1169,15 @@ document.addEventListener("change", (e) => {
   }
 });
 
-if ("serviceWorker" in navigator) {
+window.addEventListener("hashchange", () => {
+  applySharedHash(window.location.hash);
+});
+
+if (navigator.share) {
+  document.getElementById("nativeShareBtn")?.classList.remove("hidden");
+}
+
+if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   });
@@ -1055,4 +1185,4 @@ if ("serviceWorker" in navigator) {
 
 setStatus("Saved");
 renderAll();
-checkIncomingSharedHash();
+applySharedHash(window.location.hash);
