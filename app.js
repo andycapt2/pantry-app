@@ -1,6 +1,6 @@
 import { RECIPES, matchRecipesToInventory } from "./recipes.js";
 
-const STORAGE_KEY = "pantry_git_pages_v2";
+const STORAGE_KEY = "pantry_git_pages_v4";
 
 const ABBREVIATIONS = {
   org: "Organic",
@@ -29,6 +29,22 @@ const ABBREVIATIONS = {
 
 const NON_ITEM_PATTERN =
   /\b(subtotal|sub\s*total|total|balance|tax|change|tender|cash|visa|mastercard|amex|discover|debit|credit|auth|approval|chip|aid|tc|tvr|iad|arc|cashier|register|lane|trans|transaction|terminal|thank\s*you|welcome|receipt|store\s*#|tel|phone|www\.|http|\.com|survey|points|rewards|member|loyalty|savings|you\s*saved|coupon|discount|mgr|manager|void|refund|return|qty|weight|net\s*wt|tare|@|lb\s*@|for\s*\$)\b/i;
+
+function showError(msg) {
+  const banner = document.getElementById("errorBanner");
+  if (!banner) return;
+  banner.textContent = msg;
+  banner.style.display = "block";
+}
+
+window.addEventListener("error", (e) => {
+  showError(`Script error: ${e.message || "Unknown error"}`);
+});
+
+window.addEventListener("unhandledrejection", (e) => {
+  const reason = e.reason?.message || String(e.reason || "Unhandled promise rejection");
+  showError(`Async error: ${reason}`);
+});
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -81,7 +97,11 @@ function setStatus(label) {
 }
 
 function saveState(label = "Saved") {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    showError("Could not write to localStorage.");
+  }
   setStatus(label);
   renderAll();
 }
@@ -128,9 +148,9 @@ function switchTab(tab) {
     staples: "Usual Staples",
     recipes: "Recipes"
   };
-  document.getElementById("headerTitle").textContent = titles[tab];
+  document.getElementById("headerTitle").textContent = titles[tab] || "Pantry";
   document.querySelectorAll("main > section").forEach((sec) => sec.classList.add("hidden"));
-  document.getElementById(`tab-${tab}`).classList.remove("hidden");
+  document.getElementById(`tab-${tab}`)?.classList.remove("hidden");
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.tab === tab);
   });
@@ -354,6 +374,12 @@ async function handleReceiptUpload(event) {
 
   const statusEl = document.getElementById("ocrStatus");
   const rawBox = document.getElementById("rawOcrOutput");
+  if (!window.Tesseract) {
+    statusEl.textContent = "OCR library is still loading or blocked. Check internet connection and try again.";
+    event.target.value = "";
+    return;
+  }
+
   statusEl.textContent = "Scanning receipt image...";
 
   try {
@@ -522,9 +548,9 @@ function renderRecipes() {
 
           let statusBadge = `<span class="badge">Optional</span>`;
           if (ing.inStock) {
-            statusBadge = `<span class="badge" style="background:#dcfce7; color:#15803d;">In Stock</span>`;
+            statusBadge = `<span class="badge ok">In Stock</span>`;
           } else if (ing.required) {
-            statusBadge = `<span class="badge" style="background:#fee2e2; color:#b91c1c;">Missing</span>`;
+            statusBadge = `<span class="badge missing">Missing</span>`;
           }
 
           return `
@@ -555,7 +581,7 @@ function renderRecipes() {
                 <div class="item-meta">${escapeHtml(r.category)} • ${escapeHtml(r.prepTime || "")}</div>
               </div>
               <div class="row" style="gap:6px;">
-                <span class="badge" style="${r.canMakeNow ? "background:#dcfce7; color:#15803d;" : ""}">
+                <span class="badge ${r.canMakeNow ? "ok" : ""}">
                   ${r.canMakeNow ? "Ready to make" : `Missing ${missingCount}`}
                 </span>
                 <span class="item-meta" style="font-weight:700;">${isOpen ? "▲" : "▼"}</span>
@@ -566,12 +592,12 @@ function renderRecipes() {
           ${
             isOpen
               ? `
-                <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+                <div class="recipe-body">
                   <div class="section-title" style="margin-top:0;">Ingredients</div>
                   ${ingredientRows}
 
                   <div class="section-title">Instructions</div>
-                  <p style="margin:6px 0 12px; font-size:0.92rem; line-height:1.45;">${escapeHtml(r.instructions || "")}</p>
+                  <p class="recipe-instructions">${escapeHtml(r.instructions || "")}</p>
 
                   <div class="row">
                     ${

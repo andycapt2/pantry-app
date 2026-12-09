@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#2563eb" />
   <link rel="manifest" href="./manifest.json" />
   <title>Pantry & Grocery Tracker</title>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg: #f5f5f7;
@@ -18,6 +18,10 @@
       --accent: #2563eb;
       --accent-soft: #dbeafe;
       --success: #16a34a;
+      --danger-bg: #fee2e2;
+      --danger-text: #b91c1c;
+      --ok-bg: #dcfce7;
+      --ok-text: #15803d;
       --border: #e5e7eb;
     }
 
@@ -28,7 +32,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding-bottom: 84px;
+      padding-bottom: 88px;
     }
 
     header {
@@ -57,6 +61,17 @@
       padding: 4px 8px;
       border-radius: 999px;
       white-space: nowrap;
+    }
+
+    .error-banner {
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      border: 1px solid #fca5a5;
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 0.85rem;
+      display: none;
     }
 
     main {
@@ -160,6 +175,16 @@
       margin-left: 6px;
     }
 
+    .badge.ok {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+    }
+
+    .badge.missing {
+      background: var(--danger-bg);
+      color: var(--danger-text);
+    }
+
     .section-title {
       font-size: 0.82rem;
       font-weight: 700;
@@ -209,6 +234,16 @@
     }
 
     .recipe-card h3 { margin: 0 0 4px; font-size: 1.02rem; }
+    .recipe-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .recipe-instructions {
+      margin: 6px 0 12px;
+      font-size: 0.92rem;
+      line-height: 1.45;
+    }
   </style>
 </head>
 <body>
@@ -221,6 +256,8 @@
   </header>
 
   <main>
+    <div id="errorBanner" class="error-banner"></div>
+
     <!-- 1. SHOPPING LIST -->
     <section id="tab-shop">
       <div class="card">
