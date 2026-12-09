@@ -74,6 +74,17 @@
       display: none;
     }
 
+    .info-banner {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid #93c5fd;
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 0.85rem;
+      display: none;
+    }
+
     main {
       max-width: 700px;
       margin: 0 auto;
@@ -257,6 +268,7 @@
 
   <main>
     <div id="errorBanner" class="error-banner"></div>
+    <div id="infoBanner" class="info-banner"></div>
 
     <!-- 1. SHOPPING LIST -->
     <section id="tab-shop">
@@ -281,6 +293,25 @@
           <button type="submit">Add</button>
         </form>
       </div>
+
+      <!-- SHARE FAMILY LIST CARD -->
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <div>
+            <strong>Share Family List</strong>
+            <div class="item-meta">Copy a link that loads this list or plain text for group chat</div>
+          </div>
+          <div class="row" style="gap:6px;">
+            <button id="copyFamilyLinkBtn" class="secondary small" type="button">Copy Family Link</button>
+            <button id="copyPlainTextBtn" class="ghost small" type="button">Copy Plain-Text List</button>
+          </div>
+        </div>
+        <label class="row" style="margin-top:8px; gap:6px; font-size:0.82rem; color:var(--muted); cursor:pointer;">
+          <input id="includeStaplesInLink" type="checkbox" checked style="flex:0; width:16px; height:16px;" />
+          Include Usual Staples in Family Link
+        </label>
+      </div>
+
       <div class="card" id="shopListContainer"></div>
     </section>
 
@@ -357,6 +388,15 @@
         <form id="stapleForm" class="row">
           <input id="stapleName" placeholder="New usual staple (e.g., Milk, Eggs, Coffee)..." required />
           <input id="stapleQty" type="number" step="0.1" value="1" style="max-width:74px" />
+          <select id="stapleUnit" style="max-width:96px">
+            <option>count</option>
+            <option>lbs</option>
+            <option>oz</option>
+            <option>bag</option>
+            <option>carton</option>
+            <option>can</option>
+            <option>box</option>
+          </select>
           <select id="stapleLoc" style="max-width:105px">
             <option value="Fridge">Fridge</option>
             <option value="Freezer">Freezer</option>
@@ -373,7 +413,7 @@
       <div class="card">
         <div class="row" style="margin-bottom:8px;">
           <select id="recipeCategorySelect">
-            <option value="ALL">All Categories (125)</option>
+            <option value="ALL">All Categories (103)</option>
             <option value="Mains & Comfort Classics">Mains & Comfort Classics</option>
             <option value="Soups & Stews">Soups & Stews</option>
             <option value="Sides, Breakfast & Breads">Sides, Breakfast & Breads</option>

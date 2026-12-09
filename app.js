@@ -1,6 +1,6 @@
 import { RECIPES, matchRecipesToInventory } from "./recipes.js";
 
-const STORAGE_KEY = "pantry_git_pages_v4";
+const STORAGE_KEY = "pantry_git_pages_v5";
 
 const ABBREVIATIONS = {
   org: "Organic",
@@ -35,6 +35,19 @@ function showError(msg) {
   if (!banner) return;
   banner.textContent = msg;
   banner.style.display = "block";
+}
+
+function showInfo(msg, timeoutMs = 4500) {
+  const banner = document.getElementById("infoBanner");
+  if (!banner) return;
+  banner.textContent = msg;
+  banner.style.display = "block";
+  if (timeoutMs > 0) {
+    clearTimeout(banner._timer);
+    banner._timer = setTimeout(() => {
+      banner.style.display = "none";
+    }, timeoutMs);
+  }
 }
 
 window.addEventListener("error", (e) => {
@@ -72,7 +85,7 @@ function getDefaultState() {
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("pantry_git_pages_v4");
     if (!raw) return getDefaultState();
     const parsed = JSON.parse(raw);
     return {
@@ -109,6 +122,177 @@ function saveState(label = "Saved") {
 function resetState() {
   state = getDefaultState();
   saveState("Reset & Saved");
+}
+
+// --- UTF-8 SAFE BASE64URL ENCODING FOR SHAREABLE FAMILY LINKS ---
+function encodePayloadToHash(obj) {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodePayloadFromHash(encoded) {
+  let b64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4) b64 += "=";
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const json = new TextDecoder().decode(bytes);
+  return JSON.parse(json);
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  document.execCommand("copy");
+  document.body.removeChild(ta);
+}
+
+async function copyFamilyLink() {
+  const includeStaples = document.getElementById("includeStaplesInLink")?.checked ?? true;
+  const payload = {
+    v: 1,
+    shop: state.shop.map(({ name, qty, unit, location, isStaple }) => ({
+      name,
+      qty,
+      unit,
+      location,
+      isStaple: Boolean(isStaple)
+    })),
+    staples: includeStaples
+      ? state.staples.map(({ name, qty, unit, location }) => ({
+          name,
+          qty,
+          unit,
+          location
+        }))
+      : []
+  };
+
+  try {
+    const encoded = encodePayloadToHash(payload);
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    const shareUrl = `${baseUrl}#list=${encoded}`;
+    await copyTextToClipboard(shareUrl);
+    setStatus("Link Copied");
+    showInfo(
+      `Copied Family Link (${payload.shop.length} shop item${payload.shop.length === 1 ? "" : "s"}${
+        includeStaples ? ` + ${payload.staples.length} staples` : ""
+      }). Send it to your family!`
+    );
+  } catch (err) {
+    showError(`Could not copy family link: ${err?.message || "Unknown error"}`);
+  }
+}
+
+async function copyPlainTextList() {
+  if (!state.shop.length) {
+    showInfo("Shopping list is empty—nothing to copy yet.");
+    return;
+  }
+
+  const byLoc = { Fridge: [], Freezer: [], Pantry: [] };
+  for (const item of state.shop) {
+    const loc = byLoc[item.location] ? item.location : "Pantry";
+    byLoc[loc].push(`- [ ] ${item.name} (${item.qty} ${item.unit})`);
+  }
+
+  const sections = Object.entries(byLoc)
+    .filter(([, lines]) => lines.length > 0)
+    .map(([loc, lines]) => `${loc.toUpperCase()}:\n${lines.join("\n")}`);
+
+  const text = `Grocery Shopping List:\n\n${sections.join("\n\n")}`;
+
+  try {
+    await copyTextToClipboard(text);
+    setStatus("Text Copied");
+    showInfo("Copied plain-text grocery list to clipboard for group chat!");
+  } catch (err) {
+    showError(`Could not copy plain-text list: ${err?.message || "Unknown error"}`);
+  }
+}
+
+function checkIncomingSharedHash() {
+  const hash = window.location.hash || "";
+  if (!hash.startsWith("#list=")) return;
+
+  const encoded = hash.slice("#list=".length).trim();
+  if (!encoded) return;
+
+  try {
+    const payload = decodePayloadFromHash(encoded);
+    const incomingShop = Array.isArray(payload.shop) ? payload.shop : [];
+    const incomingStaples = Array.isArray(payload.staples) ? payload.staples : [];
+
+    if (!incomingShop.length && !incomingStaples.length) return;
+
+    const replaceAll = confirm(
+      `Shared Family List detected (${incomingShop.length} shopping items` +
+        (incomingStaples.length ? `, ${incomingStaples.length} staples` : "") +
+        `).\n\nClick OK to REPLACE your current shopping list with this shared list, or Cancel to MERGE new items into your list.`
+    );
+
+    if (replaceAll) {
+      state.shop = incomingShop.map((item) => ({
+        id: uid(),
+        name: String(item.name || "").trim(),
+        qty: Number(item.qty) || 1,
+        unit: item.unit || "count",
+        location: item.location || "Pantry",
+        isStaple: Boolean(item.isStaple)
+      })).filter((i) => i.name);
+
+      if (incomingStaples.length) {
+        state.staples = incomingStaples.map((s) => ({
+          id: uid(),
+          name: String(s.name || "").trim(),
+          qty: Number(s.qty) || 1,
+          unit: s.unit || "count",
+          location: s.location || "Pantry"
+        })).filter((s) => s.name);
+      }
+    } else {
+      for (const item of incomingShop) {
+        queueItemOnShop({
+          name: item.name,
+          qty: item.qty,
+          unit: item.unit,
+          location: item.location,
+          isStaple: Boolean(item.isStaple)
+        });
+      }
+      for (const s of incomingStaples) {
+        addOrUpdateStaple({
+          name: s.name,
+          qty: s.qty,
+          unit: s.unit,
+          location: s.location
+        });
+      }
+    }
+
+    // Clear hash so refreshing doesn't re-prompt
+    history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    saveState("Shared List Loaded");
+    showInfo("Loaded shared family list into this device!");
+  } catch {
+    showError("That shared family link appears invalid or truncated.");
+  }
 }
 
 function exportJsonBackup() {
@@ -258,15 +442,49 @@ function useInventoryItem(id, restock = false) {
   saveState();
 }
 
+function saveInventoryItemToStaples(id) {
+  const item = state.inventory.find((i) => i.id === id);
+  if (!item) return;
+
+  const added = addOrUpdateStaple({
+    name: item.name,
+    qty: item.qty > 0 ? item.qty : 1,
+    unit: item.unit || "count",
+    location: item.location || "Pantry"
+  });
+  item.isStaple = true;
+  saveState(added ? `Saved ${item.name} to Staples` : "Already in Staples");
+  if (added) {
+    showInfo(`Added "${item.name}" to Usual Staples.`);
+  }
+}
+
 // --- STAPLES ---
+function addOrUpdateStaple({ name, qty = 1, unit = "count", location = "Pantry" }) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) return false;
+  const exists = state.staples.some((s) => s.name.toLowerCase() === cleanName.toLowerCase());
+  if (exists) return false;
+
+  state.staples.push({
+    id: uid(),
+    name: cleanName,
+    qty: Number(qty) || 1,
+    unit: unit || "count",
+    location: location || "Pantry"
+  });
+  return true;
+}
+
 function addStapleItem(e) {
   e.preventDefault();
   const name = document.getElementById("stapleName").value.trim();
   const qty = parseFloat(document.getElementById("stapleQty").value) || 1;
+  const unit = document.getElementById("stapleUnit")?.value || "count";
   const location = document.getElementById("stapleLoc").value;
   if (!name) return;
 
-  state.staples.push({ id: uid(), name, qty, unit: "count", location });
+  addOrUpdateStaple({ name, qty, unit, location });
   e.target.reset();
   document.getElementById("stapleQty").value = 1;
   saveState();
@@ -667,21 +885,30 @@ function renderInventory() {
         <div class="section-title">${loc}</div>
         <div class="card">
           ${items
-            .map(
-              (item) => `
+            .map((item) => {
+              const alreadyStaple = state.staples.some(
+                (s) => s.name.toLowerCase() === item.name.toLowerCase()
+              );
+              return `
               <div class="item-row">
                 <div>
                   <strong>${escapeHtml(item.name)}</strong>
+                  ${alreadyStaple ? `<span class="badge ok">Staple</span>` : ""}
                   <div class="item-meta">${escapeHtml(item.unit)}</div>
                 </div>
                 <div class="row" style="gap:6px;">
                   <input type="number" step="0.1" value="${item.qty}" style="max-width:72px; padding:6px 8px;" data-inv-qty="${item.id}" />
+                  ${
+                    alreadyStaple
+                      ? ""
+                      : `<button class="ghost small" data-inv-staple="${item.id}" type="button">+ Staple</button>`
+                  }
                   <button class="secondary small" data-inv-restock="${item.id}" type="button">Restock</button>
                   <button class="ghost small" data-inv-used="${item.id}" type="button">Used</button>
                 </div>
               </div>
-            `
-            )
+            `;
+            })
             .join("")}
         </div>
       `;
@@ -695,7 +922,7 @@ function renderInventory() {
 function renderStaples() {
   const el = document.getElementById("staplesContainer");
   if (!state.staples.length) {
-    el.innerHTML = `<div class="item-meta">No staples saved yet. Add your usual items above.</div>`;
+    el.innerHTML = `<div class="item-meta">No staples saved yet. Add your usual items above or click "+ Staple" on any item in Inventory.</div>`;
     return;
   }
   el.innerHTML = state.staples
@@ -735,6 +962,8 @@ function escapeHtml(str) {
 document.getElementById("shopForm").addEventListener("submit", addShopItem);
 document.getElementById("invForm").addEventListener("submit", addInventoryItem);
 document.getElementById("stapleForm").addEventListener("submit", addStapleItem);
+document.getElementById("copyFamilyLinkBtn").addEventListener("click", copyFamilyLink);
+document.getElementById("copyPlainTextBtn").addEventListener("click", copyPlainTextList);
 document.getElementById("receiptInput").addEventListener("change", handleReceiptUpload);
 document.getElementById("confirmReceiptBtn").addEventListener("click", confirmReceiptItems);
 document.getElementById("dismissReceiptBtn").addEventListener("click", clearReceiptReview);
@@ -770,6 +999,9 @@ document.addEventListener("click", (e) => {
 
   const delShopBtn = target.closest("[data-del-shop]");
   if (delShopBtn) return deleteShopItem(delShopBtn.dataset.delShop);
+
+  const invStapleBtn = target.closest("[data-inv-staple]");
+  if (invStapleBtn) return saveInventoryItemToStaples(invStapleBtn.dataset.invStaple);
 
   const restockBtn = target.closest("[data-inv-restock]");
   if (restockBtn) return useInventoryItem(restockBtn.dataset.invRestock, true);
@@ -823,3 +1055,4 @@ if ("serviceWorker" in navigator) {
 
 setStatus("Saved");
 renderAll();
+checkIncomingSharedHash();
