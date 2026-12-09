@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Pantry & Grocery Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --accent-soft: #dbeafe;
+      --success: #16a34a;
+      --border: #e5e7eb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 84px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.1rem;
+    }
+
+    .status-pill {
+      font-size: 0.75rem;
+      color: var(--muted);
+      background: var(--bg);
+      padding: 4px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    main {
+      max-width: 700px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    input, select, button {
+      font: inherit;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+
+    input, select {
+      background: #fff;
+      color: var(--text);
+      flex: 1;
+      min-width: 84px;
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    button.ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+
+    button.success {
+      background: var(--success);
+      color: #fff;
+    }
+
+    button.small {
+      padding: 6px 10px;
+      font-size: 0.84rem;
+    }
+
+    .upload-btn {
+      cursor: pointer;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 0.85rem;
+      display: inline-block;
+    }
+
+    .item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .item-row:last-child { border-bottom: none; }
+
+    .item-meta {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bg);
+      color: var(--muted);
+      margin-left: 6px;
+    }
+
+    .section-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 14px 0 6px;
+    }
+
+    .tab-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding-bottom: env(safe-area-inset-bottom);
+      z-index: 20;
+    }
+
+    .tab-btn {
+      background: none;
+      color: var(--muted);
+      border-radius: 0;
+      padding: 12px 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    .tab-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .hidden { display: none; }
+
+    pre.ocr-box {
+      white-space: pre-wrap;
+      background: var(--bg);
+      padding: 10px;
+      border-radius: 10px;
+      font-size: 0.8rem;
+      max-height: 180px;
+      overflow: auto;
+    }
+
+    .recipe-card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="headerTitle">Shopping List</h1>
+    <div class="row" style="gap:6px;">
+      <span id="saveStatus" class="status-pill">Saved</span>
+      <button id="resetBtn" class="ghost small" type="button">Reset</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. SHOPPING LIST -->
+    <section id="tab-shop">
+      <div class="card">
+        <form id="shopForm" class="row">
+          <input id="shopName" placeholder="Add grocery item..." required />
+          <input id="shopQty" type="number" step="0.1" value="1" style="max-width:74px" />
+          <select id="shopUnit" style="max-width:96px">
+            <option>count</option>
+            <option>lbs</option>
+            <option>oz</option>
+            <option>bag</option>
+            <option>carton</option>
+            <option>can</option>
+          </select>
+          <select id="shopLoc" style="max-width:105px">
+            <option value="Fridge">Fridge</option>
+            <option value="Freezer">Freezer</option>
+            <option value="Pantry">Pantry</option>
+          </select>
+          <button type="submit">Add</button>
+        </form>
+      </div>
+      <div class="card" id="shopListContainer"></div>
+    </section>
+
+    <!-- 2. INVENTORY + RECEIPT SCANNER + BACKUP -->
+    <section id="tab-inventory" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <div>
+            <strong>Scan Store Receipt</strong>
+            <div class="item-meta">Snap or select a receipt photo to extract items into inventory</div>
+          </div>
+          <label class="upload-btn">
+            Scan Receipt
+            <input id="receiptInput" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+        </div>
+        <div id="ocrStatus" class="item-meta" style="margin-top:8px;"></div>
+        <div id="receiptReview" class="hidden" style="margin-top:10px;">
+          <div class="section-title">Detected Receipt Lines (Review before saving)</div>
+          <div id="parsedReceiptList"></div>
+          <div class="row" style="margin-top:10px;">
+            <button id="confirmReceiptBtn" class="success small" type="button">Save Selected to Inventory</button>
+            <button id="dismissReceiptBtn" class="ghost small" type="button">Dismiss</button>
+          </div>
+          <details style="margin-top:10px;">
+            <summary class="item-meta">Raw OCR Text</summary>
+            <pre id="rawOcrOutput" class="ocr-box"></pre>
+          </details>
+        </div>
+      </div>
+
+      <div class="card">
+        <form id="invForm" class="row">
+          <input id="invName" placeholder="Add item to inventory..." required />
+          <input id="invQty" type="number" step="0.1" value="1" style="max-width:74px" />
+          <select id="invUnit" style="max-width:96px">
+            <option>count</option>
+            <option>lbs</option>
+            <option>oz</option>
+            <option>bag</option>
+            <option>carton</option>
+            <option>can</option>
+          </select>
+          <select id="invLoc" style="max-width:105px">
+            <option value="Fridge">Fridge</option>
+            <option value="Freezer">Freezer</option>
+            <option value="Pantry">Pantry</option>
+          </select>
+          <button type="submit">Add</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <span class="item-meta">Saved automatically on this device</span>
+          <div class="row" style="gap:6px;">
+            <button id="saveNowBtn" class="secondary small" type="button">Save Now</button>
+            <button id="exportJsonBtn" class="ghost small" type="button">Export JSON</button>
+            <label class="upload-btn" style="background:transparent; color:var(--muted); border:1px solid var(--border); padding:6px 10px;">
+              Import JSON
+              <input id="importJsonInput" type="file" accept="application/json,.json" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div id="inventoryContainer"></div>
+    </section>
+
+    <!-- 3. REUSABLE STAPLES -->
+    <section id="tab-staples" class="hidden">
+      <div class="card">
+        <form id="stapleForm" class="row">
+          <input id="stapleName" placeholder="New usual staple (e.g., Milk, Eggs, Coffee)..." required />
+          <input id="stapleQty" type="number" step="0.1" value="1" style="max-width:74px" />
+          <select id="stapleLoc" style="max-width:105px">
+            <option value="Fridge">Fridge</option>
+            <option value="Freezer">Freezer</option>
+            <option value="Pantry">Pantry</option>
+          </select>
+          <button type="submit">Save</button>
+        </form>
+      </div>
+      <div class="card" id="staplesContainer"></div>
+    </section>
+
+    <!-- 4. RECIPES FROM INVENTORY -->
+    <section id="tab-recipes" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <div>
+            <strong>Recipes From Your Inventory</strong>
+            <div class="item-meta" id="recipeSummary">Matched against your current inventory</div>
+          </div>
+          <button id="refreshRecipesBtn" type="button">Refresh Recipes</button>
+        </div>
+      </div>
+      <div id="recipesContainer"></div>
+    </section>
+  </main>
+
+  <nav class="tab-bar">
+    <button class="tab-btn active" data-tab="shop" type="button">Shop</button>
+    <button class="tab-btn" data-tab="inventory" type="button">Inventory</button>
+    <button class="tab-btn" data-tab="staples" type="button">Staples</button>
+    <button class="tab-btn" data-tab="recipes" type="button">Recipes</button>
+  </nav>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
