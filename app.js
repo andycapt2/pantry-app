@@ -66,6 +66,7 @@ function loadState() {
 
 let state = loadState();
 let pendingReceiptItems = [];
+let expandedRecipeIds = new Set();
 
 function setStatus(label) {
   const el = document.getElementById("saveStatus");
@@ -138,10 +139,27 @@ function addShopItem(e) {
   const location = document.getElementById("shopLoc").value;
   if (!name) return;
 
-  state.shop.push({ id: uid(), name, qty, unit, location, isStaple: false });
+  queueItemOnShop({ name, qty, unit, location, isStaple: false });
   e.target.reset();
   document.getElementById("shopQty").value = 1;
   saveState();
+}
+
+function queueItemOnShop({ name, qty = 1, unit = "count", location = "Pantry", isStaple = false }) {
+  const cleanName = String(name).trim();
+  if (!cleanName) return false;
+  const exists = state.shop.some((s) => s.name.toLowerCase() === cleanName.toLowerCase());
+  if (exists) return false;
+
+  state.shop.push({
+    id: uid(),
+    name: cleanName,
+    qty: Number(qty) || 1,
+    unit: unit || "count",
+    location: location || "Pantry",
+    isStaple: Boolean(isStaple)
+  });
+  return true;
 }
 
 function buyShopItem(id) {
@@ -201,17 +219,13 @@ function useInventoryItem(id, restock = false) {
   if (!item) return;
 
   if (restock) {
-    const existsOnShop = state.shop.some((s) => s.name.toLowerCase() === item.name.toLowerCase());
-    if (!existsOnShop) {
-      state.shop.push({
-        id: uid(),
-        name: item.name,
-        qty: item.qty || 1,
-        unit: item.unit,
-        location: item.location,
-        isStaple: Boolean(item.isStaple)
-      });
-    }
+    queueItemOnShop({
+      name: item.name,
+      qty: item.qty || 1,
+      unit: item.unit,
+      location: item.location,
+      isStaple: Boolean(item.isStaple)
+    });
   }
   state.inventory = state.inventory.filter((i) => i.id !== id);
   saveState();
@@ -235,17 +249,13 @@ function pushStapleToShop(id) {
   const staple = state.staples.find((s) => s.id === id);
   if (!staple) return;
 
-  const alreadyQueued = state.shop.some((s) => s.name.toLowerCase() === staple.name.toLowerCase());
-  if (!alreadyQueued) {
-    state.shop.push({
-      id: uid(),
-      name: staple.name,
-      qty: staple.qty,
-      unit: staple.unit,
-      location: staple.location,
-      isStaple: true
-    });
-  }
+  queueItemOnShop({
+    name: staple.name,
+    qty: staple.qty,
+    unit: staple.unit,
+    location: staple.location,
+    isStaple: true
+  });
   saveState();
 }
 
@@ -397,52 +407,151 @@ function clearReceiptReview() {
   document.getElementById("ocrStatus").textContent = "";
 }
 
-// --- RECIPES ---
+// --- INTERACTIVE RECIPES ---
+function toggleRecipeCard(recipeId) {
+  if (expandedRecipeIds.has(recipeId)) {
+    expandedRecipeIds.delete(recipeId);
+  } else {
+    expandedRecipeIds.add(recipeId);
+  }
+  renderRecipes();
+}
+
+function addRecipeIngredientsToShop(recipeId, mode = "missing") {
+  const recipes = matchRecipesToInventory(state.inventory);
+  const recipe = recipes.find((r) => r.id === recipeId);
+  if (!recipe) return;
+
+  const targets =
+    mode === "all"
+      ? recipe.items
+      : recipe.items.filter((item) => !item.inStock);
+
+  let addedCount = 0;
+  for (const item of targets) {
+    if (
+      queueItemOnShop({
+        name: item.name,
+        qty: item.qty,
+        unit: item.unit,
+        location: item.location,
+        isStaple: false
+      })
+    ) {
+      addedCount++;
+    }
+  }
+
+  saveState(addedCount > 0 ? `Added ${addedCount} to Shop` : "Already on Shop");
+}
+
+function addSingleRecipeIngredient(recipeId, itemIndex) {
+  const recipes = matchRecipesToInventory(state.inventory);
+  const recipe = recipes.find((r) => r.id === recipeId);
+  const item = recipe?.items?.[itemIndex];
+  if (!item) return;
+
+  const added = queueItemOnShop({
+    name: item.name,
+    qty: item.qty,
+    unit: item.unit,
+    location: item.location,
+    isStaple: false
+  });
+  saveState(added ? `Added ${item.name}` : "Already on Shop");
+}
+
 function renderRecipes() {
   const container = document.getElementById("recipesContainer");
   const summary = document.getElementById("recipeSummary");
 
-  if (!state.inventory.length) {
-    summary.textContent = "Add items to Inventory to see matching recipes";
-    container.innerHTML = `<div class="card item-meta">No inventory items available yet.</div>`;
-    return;
-  }
+  summary.textContent = state.inventory.length
+    ? `Tap any recipe to view ingredients & add to shopping list (${state.inventory.length} items in stock)`
+    : "Tap any recipe to add its ingredients to your shopping list";
 
-  summary.textContent = `Checking ${state.inventory.length} saved inventory item(s)`;
   const recipes = matchRecipesToInventory(state.inventory);
 
   container.innerHTML = recipes
     .map((r) => {
-      const missing = r.missingIngredients || [];
-      const missingButtons = missing
-        .map(
-          (m) =>
-            `<button class="secondary small" data-add-missing="${escapeHtml(m)}">+ ${escapeHtml(m)} to Shop</button>`
-        )
-        .join(" ");
+      const isOpen = expandedRecipeIds.has(r.id);
+      const missingCount = r.missingRequired.length;
+      const anyNotInStock = r.items.some((i) => !i.inStock);
+
+      const ingredientRows = r.items
+        .map((ing, idx) => {
+          const onShop = state.shop.some(
+            (s) => s.name.toLowerCase() === ing.name.toLowerCase()
+          );
+
+          let statusBadge = `<span class="badge">Optional</span>`;
+          if (ing.inStock) {
+            statusBadge = `<span class="badge" style="background:#dcfce7; color:#15803d;">In Stock</span>`;
+          } else if (ing.required) {
+            statusBadge = `<span class="badge" style="background:#fee2e2; color:#b91c1c;">Missing</span>`;
+          }
+
+          return `
+            <div class="item-row">
+              <div>
+                <strong>${escapeHtml(ing.name)}</strong>
+                ${statusBadge}
+                <div class="item-meta">${ing.qty} ${escapeHtml(ing.unit)} • ${escapeHtml(ing.location)}</div>
+              </div>
+              <div>
+                ${
+                  onShop
+                    ? `<span class="badge">On Shop List</span>`
+                    : `<button type="button" class="secondary small" data-recipe-item="${r.id}:${idx}">+ Shop</button>`
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join("");
 
       return `
         <div class="card recipe-card">
-          <div class="row" style="justify-content:space-between;">
-            <h3>${escapeHtml(r.title)}</h3>
-            <span class="badge">${r.canMakeNow ? "Ready to make" : `Missing ${missing.length}`}</span>
+          <div class="recipe-header" data-toggle-recipe="${r.id}" style="cursor:pointer;">
+            <div class="row" style="justify-content:space-between;">
+              <div>
+                <h3>${escapeHtml(r.title)}</h3>
+                <div class="item-meta">${escapeHtml(r.prepTime || "")} • ${isOpen ? "Tap to collapse" : "Tap to view ingredients & add to list"}</div>
+              </div>
+              <div class="row" style="gap:6px;">
+                <span class="badge" style="${r.canMakeNow ? "background:#dcfce7; color:#15803d;" : ""}">
+                  ${r.canMakeNow ? "Ready to make" : `Missing ${missingCount}`}
+                </span>
+                <span class="item-meta" style="font-weight:700;">${isOpen ? "▲" : "▼"}</span>
+              </div>
+            </div>
           </div>
-          <div class="item-meta">Have: ${(r.usedIngredients || []).join(", ") || "None matched"}</div>
-          <p style="margin:8px 0; font-size:0.92rem;">${escapeHtml(r.instructions || "")}</p>
-          ${missingButtons ? `<div class="row" style="margin-top:8px;">${missingButtons}</div>` : ""}
+
+          ${
+            isOpen
+              ? `
+                <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+                  <div class="section-title" style="margin-top:0;">Ingredients</div>
+                  ${ingredientRows}
+
+                  <div class="section-title">Instructions</div>
+                  <p style="margin:6px 0 12px; font-size:0.92rem; line-height:1.45;">${escapeHtml(r.instructions || "")}</p>
+
+                  <div class="row">
+                    ${
+                      anyNotInStock
+                        ? `<button type="button" class="success small" data-recipe-bulk="${r.id}:missing">Add Missing Items to Shop</button>`
+                        : ""
+                    }
+                    <button type="button" class="secondary small" data-recipe-bulk="${r.id}:all">Add All Recipe Items to Shop</button>
+                  </div>
+                </div>
+              `
+              : ""
+          }
         </div>
       `;
     })
     .join("");
-}
-
-function addMissingToShop(name) {
-  const clean = String(name).trim();
-  if (!clean) return;
-  if (!state.shop.some((s) => s.name.toLowerCase() === clean.toLowerCase())) {
-    state.shop.push({ id: uid(), name: clean, qty: 1, unit: "count", location: "Pantry", isStaple: false });
-    saveState();
-  }
 }
 
 // --- RENDERING ---
@@ -453,12 +562,15 @@ function renderAll() {
   if (!document.getElementById("receiptReview").classList.contains("hidden")) {
     renderReceiptReview();
   }
+  if (!document.getElementById("tab-recipes").classList.contains("hidden")) {
+    renderRecipes();
+  }
 }
 
 function renderShop() {
   const el = document.getElementById("shopListContainer");
   if (!state.shop.length) {
-    el.innerHTML = `<div class="item-meta">Shopping list is empty. Add items above or tap Need It in Staples.</div>`;
+    el.innerHTML = `<div class="item-meta">Shopping list is empty. Add items above, pick from Staples, or tap a Recipe.</div>`;
     return;
   }
   el.innerHTML = state.shop
@@ -574,14 +686,29 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 });
 
 document.addEventListener("click", (e) => {
-  const t = e.target;
-  if (t.dataset.buyShop) buyShopItem(t.dataset.buyShop);
-  if (t.dataset.delShop) deleteShopItem(t.dataset.delShop);
-  if (t.dataset.invRestock) useInventoryItem(t.dataset.invRestock, true);
-  if (t.dataset.invUsed) useInventoryItem(t.dataset.invUsed, false);
-  if (t.dataset.stapleNeed) pushStapleToShop(t.dataset.stapleNeed);
-  if (t.dataset.stapleDel) deleteStaple(t.dataset.stapleDel);
-  if (t.dataset.addMissing) addMissingToShop(t.dataset.addMissing);
+  const target = e.target;
+  const toggleHeader = target.closest("[data-toggle-recipe]");
+  if (toggleHeader) {
+    toggleRecipeCard(toggleHeader.dataset.toggleRecipe);
+    return;
+  }
+
+  if (target.dataset.buyShop) buyShopItem(target.dataset.buyShop);
+  if (target.dataset.delShop) deleteShopItem(target.dataset.delShop);
+  if (target.dataset.invRestock) useInventoryItem(target.dataset.invRestock, true);
+  if (target.dataset.invUsed) useInventoryItem(target.dataset.invUsed, false);
+  if (target.dataset.stapleNeed) pushStapleToShop(target.dataset.stapleNeed);
+  if (target.dataset.stapleDel) deleteStaple(target.dataset.stapleDel);
+
+  if (target.dataset.recipeBulk) {
+    const [recipeId, mode] = target.dataset.recipeBulk.split(":");
+    addRecipeIngredientsToShop(recipeId, mode);
+  }
+
+  if (target.dataset.recipeItem) {
+    const [recipeId, idxStr] = target.dataset.recipeItem.split(":");
+    addSingleRecipeIngredient(recipeId, Number(idxStr));
+  }
 });
 
 document.addEventListener("change", (e) => {
