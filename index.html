@@ -208,7 +208,7 @@
       overflow: auto;
     }
 
-    .recipe-card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    .recipe-card h3 { margin: 0 0 4px; font-size: 1.02rem; }
   </style>
 </head>
 <body>
@@ -234,6 +234,7 @@
             <option>bag</option>
             <option>carton</option>
             <option>can</option>
+            <option>box</option>
           </select>
           <select id="shopLoc" style="max-width:105px">
             <option value="Fridge">Fridge</option>
@@ -252,7 +253,7 @@
         <div class="row" style="justify-content: space-between;">
           <div>
             <strong>Scan Store Receipt</strong>
-            <div class="item-meta">Snap or select a receipt photo to extract items into inventory</div>
+            <div class="item-meta">Extracts only food & grocery items (skips totals, tax & store text)</div>
           </div>
           <label class="upload-btn">
             Scan Receipt
@@ -261,7 +262,7 @@
         </div>
         <div id="ocrStatus" class="item-meta" style="margin-top:8px;"></div>
         <div id="receiptReview" class="hidden" style="margin-top:10px;">
-          <div class="section-title">Detected Receipt Lines (Review before saving)</div>
+          <div class="section-title">Detected Grocery Items (Review before saving)</div>
           <div id="parsedReceiptList"></div>
           <div class="row" style="margin-top:10px;">
             <button id="confirmReceiptBtn" class="success small" type="button">Save Selected to Inventory</button>
@@ -285,6 +286,7 @@
             <option>bag</option>
             <option>carton</option>
             <option>can</option>
+            <option>box</option>
           </select>
           <select id="invLoc" style="max-width:105px">
             <option value="Fridge">Fridge</option>
@@ -329,19 +331,24 @@
       <div class="card" id="staplesContainer"></div>
     </section>
 
-<!-- 4. RECIPES FROM INVENTORY -->
+    <!-- 4. RECIPES FROM INVENTORY -->
     <section id="tab-recipes" class="hidden">
       <div class="card">
-        <div class="row" style="justify-content: space-between;">
-          <div>
-            <strong>Recipes From Your Inventory</strong>
-            <div class="item-meta" id="recipeSummary">Tap any recipe to view ingredients & add to shopping list</div>
-          </div>
-          <button id="refreshRecipesBtn" type="button">Refresh</button>
+        <div class="row" style="margin-bottom:8px;">
+          <select id="recipeCategorySelect">
+            <option value="ALL">All Categories (125)</option>
+            <option value="Mains & Comfort Classics">Mains & Comfort Classics</option>
+            <option value="Soups & Stews">Soups & Stews</option>
+            <option value="Sides, Breakfast & Breads">Sides, Breakfast & Breads</option>
+            <option value="Dips, Sauces, Drinks & Desserts">Dips, Sauces, Drinks & Desserts</option>
+          </select>
+          <input id="recipeSearchInput" placeholder="Search recipe or ingredient..." />
         </div>
+        <div class="item-meta" id="recipeSummary">Tap any recipe to view ingredients & add to shopping list</div>
       </div>
       <div id="recipesContainer"></div>
     </section>
+  </main>
 
   <nav class="tab-bar">
     <button class="tab-btn active" data-tab="shop" type="button">Shop</button>

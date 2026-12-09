@@ -1,6 +1,6 @@
-import { matchRecipesToInventory } from "./recipes.js";
+import { RECIPES, matchRecipesToInventory } from "./recipes.js";
 
-const STORAGE_KEY = "pantry_git_pages_v1";
+const STORAGE_KEY = "pantry_git_pages_v2";
 
 const ABBREVIATIONS = {
   org: "Organic",
@@ -19,11 +19,17 @@ const ABBREVIATIONS = {
   ban: "Bananas",
   apl: "Apples",
   veg: "Veggies",
-  frz: "Frozen"
+  frz: "Frozen",
+  twls: "Paper Towels",
+  ppr: "Paper",
+  trsh: "Trash",
+  bgs: "Bags",
+  det: "Detergent"
 };
 
-const NOISE_PATTERN =
-  /\b(subtotal|total|tax|change|tender|cash|visa|mastercard|amex|discover|debit|credit|auth|approval|balance|cashier|thank you|welcome|receipt|store\s*#|tel|phone)\b/i;
+// Reject store headers, totals, payment info, loyalty/coupons, addresses, and weight lines
+const NON_ITEM_PATTERN =
+  /\b(subtotal|sub\s*total|total|balance|tax|change|tender|cash|visa|mastercard|amex|discover|debit|credit|auth|approval|chip|aid|tc|tvr|iad|arc|cashier|register|lane|trans|transaction|terminal|thank\s*you|welcome|receipt|store\s*#|tel|phone|www\.|http|\.com|survey|points|rewards|member|loyalty|savings|you\s*saved|coupon|discount|mgr|manager|void|refund|return|qty|weight|net\s*wt|tare|@|lb\s*@|for\s*\$)\b/i;
 
 function uid() {
   return Math.random().toString(36).slice(2, 10);
@@ -67,6 +73,8 @@ function loadState() {
 let state = loadState();
 let pendingReceiptItems = [];
 let expandedRecipeIds = new Set();
+let recipeCategoryFilter = "ALL";
+let recipeSearchQuery = "";
 
 function setStatus(label) {
   const el = document.getElementById("saveStatus");
@@ -264,62 +272,83 @@ function deleteStaple(id) {
   saveState();
 }
 
-// --- RECEIPT PARSING & OCR ---
+// --- RECEIPT PARSING (GROCERY & HOUSEHOLD ITEMS ONLY) ---
 function guessLocation(name) {
   const lower = name.toLowerCase();
   if (
-    /\b(milk|egg|eggs|yogurt|cheese|butter|chicken|beef|pork|turkey|salmon|fish|spinach|lettuce|berries|berry|cream)\b/.test(
+    /\b(milk|egg|eggs|yogurt|cheese|butter|chicken|beef|pork|turkey|salmon|fish|spinach|lettuce|berries|berry|cream|bacon|sausage|brie|feta|ricotta|mozzarella)\b/.test(
       lower
     )
   ) {
     return "Fridge";
   }
-  if (/\b(frozen|ice cream|pizza|peas|corn|waffle|dumpling|fries)\b/.test(lower)) {
+  if (/\b(frozen|ice cream|pizza|peas|corn|waffle|dumpling|fries|tater tot|hash brown)\b/.test(lower)) {
     return "Freezer";
   }
   return "Pantry";
 }
 
+function extractCleanGroceryName(rawLine) {
+  let line = String(rawLine || "").trim();
+  if (!line) return null;
+
+  // Reject dates, times, or pure numeric/barcode lines immediately
+  if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}/.test(line)) return null;
+  if (/^\d{1,2}:\d{2}/.test(line)) return null;
+  if (NON_ITEM_PATTERN.test(line)) return null;
+
+  // Strip leading item/department codes (e.g., "00123456789 " or "F " or "G ")
+  line = line.replace(/^\b\d{5,}\b\s*/g, "");
+  line = line.replace(/^[A-Z]\s+(?=[A-Z]{2,})/g, "");
+
+  // Strip trailing prices, negative discounts, tax flags (T, F, N, X), and embedded UPC numbers
+  line = line.replace(/-?\$?\s*\d+\.\d{2}\s*[A-Za-z0-9]{0,2}$/g, "");
+  line = line.replace(/\b\d{5,}\b/g, " ");
+  line = line.replace(/\b\d+(\.\d+)?\s*(oz|lb|lbs|ct|pk|fl\s*oz)\b/gi, " ");
+  line = line.replace(/[^a-zA-Z\s&-]/g, " ");
+  line = line.replace(/\s+/g, " ").trim();
+
+  // Require at least one real word of 3+ letters
+  if (line.length < 3 || !/[a-zA-Z]{3,}/.test(line)) return null;
+
+  // Expand abbreviations and strip leftover 1-letter tax/aisle codes
+  const tokens = line
+    .split(" ")
+    .filter((tok) => tok.length > 1 || tok === "&")
+    .map((tok) => {
+      if (tok === "&") return "&";
+      const mapped = ABBREVIATIONS[tok.toLowerCase()];
+      if (mapped) return mapped;
+      return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+    });
+
+  const cleanName = tokens.join(" ").trim();
+  if (cleanName.length < 3 || NON_ITEM_PATTERN.test(cleanName)) return null;
+  return cleanName;
+}
+
 function parseReceiptLines(rawText = "") {
   const lines = String(rawText).split(/\r?\n/);
   const items = [];
+  const seen = new Set();
 
   for (const rawLine of lines) {
-    const withoutPrice = rawLine
-      .replace(/\$?\d+\.\d{2}\s*[A-Za-z]?$/g, "")
-      .replace(/[^a-zA-Z0-9\s-]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
+    const name = extractCleanGroceryName(rawLine);
+    if (!name) continue;
 
-    if (
-      withoutPrice.length < 3 ||
-      NOISE_PATTERN.test(withoutPrice) ||
-      !/[a-zA-Z]{2,}/.test(withoutPrice)
-    ) {
-      continue;
-    }
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
 
-    const name = withoutPrice
-      .split(" ")
-      .map((token) => {
-        const mapped = ABBREVIATIONS[token.toLowerCase()];
-        if (mapped) return mapped;
-        if (/^\d+$/.test(token)) return token;
-        return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
-      })
-      .join(" ")
-      .trim();
+    items.push({
+      selected: true,
+      name,
+      qty: 1,
+      unit: "count",
+      location: guessLocation(name)
+    });
 
-    if (name) {
-      items.push({
-        selected: true,
-        name,
-        qty: 1,
-        unit: "count",
-        location: guessLocation(name)
-      });
-    }
-    if (items.length >= 30) break;
+    if (items.length >= 40) break;
   }
 
   return items;
@@ -338,7 +367,9 @@ async function handleReceiptUpload(event) {
     const text = data.text || "";
     rawBox.textContent = text;
     pendingReceiptItems = parseReceiptLines(text);
-    statusEl.textContent = "Review detected items below:";
+    statusEl.textContent = pendingReceiptItems.length
+      ? `Found ${pendingReceiptItems.length} grocery item(s). Review before saving:`
+      : "No grocery items detected automatically. Check Raw OCR Text below.";
     renderReceiptReview();
   } catch {
     statusEl.textContent = "Could not read receipt image. Try clearer lighting.";
@@ -418,7 +449,7 @@ function toggleRecipeCard(recipeId) {
 }
 
 function addRecipeIngredientsToShop(recipeId, mode = "missing") {
-  const recipes = matchRecipesToInventory(state.inventory);
+  const recipes = matchRecipesToInventory(state.inventory, "ALL");
   const recipe = recipes.find((r) => r.id === recipeId);
   if (!recipe) return;
 
@@ -446,7 +477,7 @@ function addRecipeIngredientsToShop(recipeId, mode = "missing") {
 }
 
 function addSingleRecipeIngredient(recipeId, itemIndex) {
-  const recipes = matchRecipesToInventory(state.inventory);
+  const recipes = matchRecipesToInventory(state.inventory, "ALL");
   const recipe = recipes.find((r) => r.id === recipeId);
   const item = recipe?.items?.[itemIndex];
   if (!item) return;
@@ -465,11 +496,23 @@ function renderRecipes() {
   const container = document.getElementById("recipesContainer");
   const summary = document.getElementById("recipeSummary");
 
-  summary.textContent = state.inventory.length
-    ? `Tap any recipe to view ingredients & add to shopping list (${state.inventory.length} items in stock)`
-    : "Tap any recipe to add its ingredients to your shopping list";
+  let recipes = matchRecipesToInventory(state.inventory, recipeCategoryFilter);
+  if (recipeSearchQuery.trim()) {
+    const q = recipeSearchQuery.toLowerCase().trim();
+    recipes = recipes.filter(
+      (r) =>
+        r.title.toLowerCase().includes(q) ||
+        r.items.some((i) => i.name.toLowerCase().includes(q))
+    );
+  }
 
-  const recipes = matchRecipesToInventory(state.inventory);
+  const readyCount = recipes.filter((r) => r.canMakeNow).length;
+  summary.textContent = `Showing ${recipes.length} of ${RECIPES.length} recipes (${readyCount} ready with current inventory)`;
+
+  if (!recipes.length) {
+    container.innerHTML = `<div class="card item-meta">No recipes match that filter or search term.</div>`;
+    return;
+  }
 
   container.innerHTML = recipes
     .map((r) => {
@@ -515,7 +558,7 @@ function renderRecipes() {
             <div class="row" style="justify-content:space-between;">
               <div>
                 <h3>${escapeHtml(r.title)}</h3>
-                <div class="item-meta">${escapeHtml(r.prepTime || "")} • ${isOpen ? "Tap to collapse" : "Tap to view ingredients & add to list"}</div>
+                <div class="item-meta">${escapeHtml(r.category)} • ${escapeHtml(r.prepTime || "")}</div>
               </div>
               <div class="row" style="gap:6px;">
                 <span class="badge" style="${r.canMakeNow ? "background:#dcfce7; color:#15803d;" : ""}">
@@ -679,7 +722,14 @@ document.getElementById("saveNowBtn").addEventListener("click", () => saveState(
 document.getElementById("exportJsonBtn").addEventListener("click", exportJsonBackup);
 document.getElementById("importJsonInput").addEventListener("change", importJsonFile);
 document.getElementById("resetBtn").addEventListener("click", resetState);
-document.getElementById("refreshRecipesBtn").addEventListener("click", renderRecipes);
+document.getElementById("recipeCategorySelect").addEventListener("change", (e) => {
+  recipeCategoryFilter = e.target.value;
+  renderRecipes();
+});
+document.getElementById("recipeSearchInput").addEventListener("input", (e) => {
+  recipeSearchQuery = e.target.value;
+  renderRecipes();
+});
 
 document.querySelectorAll(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
