@@ -27,7 +27,6 @@ const ABBREVIATIONS = {
   det: "Detergent"
 };
 
-// Reject store headers, totals, payment info, loyalty/coupons, addresses, and weight lines
 const NON_ITEM_PATTERN =
   /\b(subtotal|sub\s*total|total|balance|tax|change|tender|cash|visa|mastercard|amex|discover|debit|credit|auth|approval|chip|aid|tc|tvr|iad|arc|cashier|register|lane|trans|transaction|terminal|thank\s*you|welcome|receipt|store\s*#|tel|phone|www\.|http|\.com|survey|points|rewards|member|loyalty|savings|you\s*saved|coupon|discount|mgr|manager|void|refund|return|qty|weight|net\s*wt|tare|@|lb\s*@|for\s*\$)\b/i;
 
@@ -292,26 +291,21 @@ function extractCleanGroceryName(rawLine) {
   let line = String(rawLine || "").trim();
   if (!line) return null;
 
-  // Reject dates, times, or pure numeric/barcode lines immediately
   if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}/.test(line)) return null;
   if (/^\d{1,2}:\d{2}/.test(line)) return null;
   if (NON_ITEM_PATTERN.test(line)) return null;
 
-  // Strip leading item/department codes (e.g., "00123456789 " or "F " or "G ")
   line = line.replace(/^\b\d{5,}\b\s*/g, "");
   line = line.replace(/^[A-Z]\s+(?=[A-Z]{2,})/g, "");
 
-  // Strip trailing prices, negative discounts, tax flags (T, F, N, X), and embedded UPC numbers
   line = line.replace(/-?\$?\s*\d+\.\d{2}\s*[A-Za-z0-9]{0,2}$/g, "");
   line = line.replace(/\b\d{5,}\b/g, " ");
   line = line.replace(/\b\d+(\.\d+)?\s*(oz|lb|lbs|ct|pk|fl\s*oz)\b/gi, " ");
   line = line.replace(/[^a-zA-Z\s&-]/g, " ");
   line = line.replace(/\s+/g, " ").trim();
 
-  // Require at least one real word of 3+ letters
   if (line.length < 3 || !/[a-zA-Z]{3,}/.test(line)) return null;
 
-  // Expand abbreviations and strip leftover 1-letter tax/aisle codes
   const tokens = line
     .split(" ")
     .filter((tok) => tok.length > 1 || tok === "&")
@@ -626,8 +620,8 @@ function renderShop() {
           <div class="item-meta">${item.qty} ${escapeHtml(item.unit)} • ${escapeHtml(item.location)}</div>
         </div>
         <div class="row">
-          <button class="success small" data-buy-shop="${item.id}">Bought</button>
-          <button class="ghost small" data-del-shop="${item.id}">Remove</button>
+          <button class="success small" data-buy-shop="${item.id}" type="button">Bought</button>
+          <button class="ghost small" data-del-shop="${item.id}" type="button">Remove</button>
         </div>
       </div>
     `
@@ -656,8 +650,8 @@ function renderInventory() {
                 </div>
                 <div class="row" style="gap:6px;">
                   <input type="number" step="0.1" value="${item.qty}" style="max-width:72px; padding:6px 8px;" data-inv-qty="${item.id}" />
-                  <button class="secondary small" data-inv-restock="${item.id}">Restock</button>
-                  <button class="ghost small" data-inv-used="${item.id}">Used</button>
+                  <button class="secondary small" data-inv-restock="${item.id}" type="button">Restock</button>
+                  <button class="ghost small" data-inv-used="${item.id}" type="button">Used</button>
                 </div>
               </div>
             `
@@ -691,9 +685,9 @@ function renderStaples() {
             ${
               onShop
                 ? `<span class="badge">On Shop List</span>`
-                : `<button class="small" data-staple-need="${item.id}">Need It</button>`
+                : `<button class="small" data-staple-need="${item.id}" type="button">Need It</button>`
             }
-            <button class="ghost small" data-staple-del="${item.id}">Delete</button>
+            <button class="ghost small" data-staple-del="${item.id}" type="button">Delete</button>
           </div>
         </div>
       `;
@@ -737,32 +731,49 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 
 document.addEventListener("click", (e) => {
   const target = e.target;
+  if (!(target instanceof Element)) return;
+
   const toggleHeader = target.closest("[data-toggle-recipe]");
   if (toggleHeader) {
     toggleRecipeCard(toggleHeader.dataset.toggleRecipe);
     return;
   }
 
-  if (target.dataset.buyShop) buyShopItem(target.dataset.buyShop);
-  if (target.dataset.delShop) deleteShopItem(target.dataset.delShop);
-  if (target.dataset.invRestock) useInventoryItem(target.dataset.invRestock, true);
-  if (target.dataset.invUsed) useInventoryItem(target.dataset.invUsed, false);
-  if (target.dataset.stapleNeed) pushStapleToShop(target.dataset.stapleNeed);
-  if (target.dataset.stapleDel) deleteStaple(target.dataset.stapleDel);
+  const buyBtn = target.closest("[data-buy-shop]");
+  if (buyBtn) return buyShopItem(buyBtn.dataset.buyShop);
 
-  if (target.dataset.recipeBulk) {
-    const [recipeId, mode] = target.dataset.recipeBulk.split(":");
-    addRecipeIngredientsToShop(recipeId, mode);
+  const delShopBtn = target.closest("[data-del-shop]");
+  if (delShopBtn) return deleteShopItem(delShopBtn.dataset.delShop);
+
+  const restockBtn = target.closest("[data-inv-restock]");
+  if (restockBtn) return useInventoryItem(restockBtn.dataset.invRestock, true);
+
+  const usedBtn = target.closest("[data-inv-used]");
+  if (usedBtn) return useInventoryItem(usedBtn.dataset.invUsed, false);
+
+  const needStapleBtn = target.closest("[data-staple-need]");
+  if (needStapleBtn) return pushStapleToShop(needStapleBtn.dataset.stapleNeed);
+
+  const delStapleBtn = target.closest("[data-staple-del]");
+  if (delStapleBtn) return deleteStaple(delStapleBtn.dataset.stapleDel);
+
+  const bulkBtn = target.closest("[data-recipe-bulk]");
+  if (bulkBtn) {
+    const [recipeId, mode] = bulkBtn.dataset.recipeBulk.split(":");
+    return addRecipeIngredientsToShop(recipeId, mode);
   }
 
-  if (target.dataset.recipeItem) {
-    const [recipeId, idxStr] = target.dataset.recipeItem.split(":");
-    addSingleRecipeIngredient(recipeId, Number(idxStr));
+  const itemBtn = target.closest("[data-recipe-item]");
+  if (itemBtn) {
+    const [recipeId, idxStr] = itemBtn.dataset.recipeItem.split(":");
+    return addSingleRecipeIngredient(recipeId, Number(idxStr));
   }
 });
 
 document.addEventListener("change", (e) => {
   const t = e.target;
+  if (!(t instanceof Element)) return;
+
   if (t.dataset.invQty) updateInventoryQty(t.dataset.invQty, t.value);
   if (t.dataset.receiptCheck !== undefined) {
     pendingReceiptItems[Number(t.dataset.receiptCheck)].selected = t.checked;
